@@ -1,0 +1,58 @@
+name: Build DualDNS Real VPN APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Auto-Unzip if DualDnsRealVPN.zip uploaded directly
+        run: |
+          if [ -f "DualDnsRealVPN.zip" ]; then
+            unzip -o DualDnsRealVPN.zip
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Install Android NDK r27
+        run: sdkmanager "ndk;27.2.12479018"
+
+      - name: Build sing-box libbox.aar
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+        run: |
+          go install -v github.com/sagernet/gomobile/cmd/gomobile@v0.1.8
+          go install -v github.com/sagernet/gomobile/cmd/gobind@v0.1.8
+          gomobile init
+          git clone --depth 1 https://github.com/SagerNet/sing-box.git /tmp/sing-box
+          cd /tmp/sing-box
+          go run ./cmd/internal/build_libbox -target android -platform android/arm64,android/arm
+          mkdir -p ${{ github.workspace }}/app/libs
+          cp libbox.aar ${{ github.workspace }}/app/libs/libbox.aar
+
+      - name: Build APK
+        run: gradle assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: DualDNS-Real-VPN-APK
+          path: app/build/outputs/apk/debug/*.apk
