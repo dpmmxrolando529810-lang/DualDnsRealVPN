@@ -1,85 +1,119 @@
-name: Generate Unlimited iPhone & iPad MaxSpeed VPN Configs
+name: Generate Unlimited iOS MaxSpeed Configs (File + QR + 1-Tap ZIP)
 
 on:
   workflow_dispatch:
     inputs:
       user_count:
-        description: 'Number of iPhone/iPad users to generate (e.g. 5, 10, 20, 50)'
+        description: 'Number of unique iOS users/devices (e.g. 1, 5, 20)'
         required: true
-        default: '10'
+        default: '1'
         type: string
 
 jobs:
-  generate:
+  generate-ios-configs:
     runs-on: ubuntu-latest
     steps:
-      - name: Install WireGuard Tools
-        run: sudo apt-get update && sudo apt-get install -y wireguard-tools
-
-      - name: Generate Unlimited Unique iOS Max-Speed WARP Configs
-        env:
-          USER_COUNT: ${{ inputs.user_count }}
+      - name: Install WireGuard & QR Code Tools
         run: |
-          mkdir -p ios_configs
-          python3 - << 'EOF'
-          import json, os, subprocess, time, urllib.request, uuid
-          from datetime import datetime, timezone
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq wireguard-tools qrencode
 
-          count = max(1, int(os.environ.get("USER_COUNT", "10")))
+      - name: Generate Unlimited iOS Configs (Files + QR Images + 1-Tap ZIP)
+        env:
+          USER_COUNT: ${{ github.event.inputs.user_count }}
+        run: |
+          python3 - << 'EOF'
+          import json, os, subprocess, time, urllib.request, zipfile
+
+          count = max(1, int(os.environ.get("USER_COUNT", "1")))
+          root_dir = "iPhone-iPad-Unlimited-MaxSpeed-Configs"
+          os.makedirs(root_dir, exist_ok=True)
+
           for i in range(1, count + 1):
               priv = subprocess.check_output(["wg", "genkey"]).decode().strip()
-              pub = subprocess.check_output(["wg", "pubkey"], input=(priv + "\n").encode()).decode().strip()
+              pub = subprocess.check_output(["wg", "pubkey"], input=priv.encode()).decode().strip()
+
               payload = json.dumps({
                   "key": pub,
                   "install_id": "",
                   "fcm_token": "",
-                  "tos": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
-                  "model": "iPhone",
-                  "serial_number": str(uuid.uuid4()),
+                  "tos": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()),
+                  "model": "iPhone17,1",
+                  "type": "iOS",
                   "locale": "en_US"
               }).encode()
+
               req = urllib.request.Request(
-                  "https://api.cloudflareclient.com/v0a2158/reg",
+                  "https://api.cloudflareclient.com/v0a2405/reg",
                   data=payload,
                   headers={
-                      "Content-Type": "application/json; charset=UTF-8",
-                      "User-Agent": "okhttp/3.12.1",
-                      "CF-Client-Version": "a-6.38-2158"
-                  }
+                      "Content-Type": "application/json",
+                      "User-Agent": "okhttp/3.12.1"
+                  },
+                  method="POST"
               )
-              with urllib.request.urlopen(req, timeout=15) as r:
-                  data = json.loads(r.read().decode())
+
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  data = json.loads(resp.read().decode())
+
               cfg = data["config"]
               v4 = cfg["interface"]["addresses"]["v4"]
-              v6 = cfg["interface"]["addresses"].get("v6", "")
+              v6 = cfg["interface"]["addresses"]["v6"]
               peer_pub = cfg["peers"][0]["public_key"]
-              addr = f"{v4}/32, {v6}/128" if v6 else f"{v4}/32"
-              allowed = "0.0.0.0/0, ::/0" if v6 else "0.0.0.0/0"
 
-              for mode, dns in [
-                  ("Cloudflare_1.1.1.1", "1.1.1.1, 1.0.0.1, 2606:4700:4700::1111, 2606:4700:4700::1001"),
-                  ("Google_8.8.8.8", "8.8.8.8, 8.8.4.4, 2001:4860:4860::8888, 2001:4860:4860::8844")
-              ]:
-                  conf = f"""[Interface]
+              user_dir = os.path.join(root_dir, f"iOS_User{i}")
+              os.makedirs(user_dir, exist_ok=True)
+
+              profiles = [
+                  (
+                      f"iOS_User{i}_Cloudflare_1.1.1.1",
+                      "1.1.1.1, 1.0.0.1, 2606:4700:4700::1111, 2606:4700:4700::1001"
+                  ),
+                  (
+                      f"iOS_User{i}_Google_8.8.8.8",
+                      "8.8.8.8, 8.8.4.4, 2001:4860:4860::8888, 2001:4860:4860::8844"
+                  )
+              ]
+
+              zip_path = os.path.join(user_dir, f"iOS_User{i}_OneTap_Import.zip")
+              with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+                  for base, dns in profiles:
+                      conf_name = f"{base}.conf"
+                      conf_path = os.path.join(user_dir, conf_name)
+                      qr_path = os.path.join(user_dir, f"{base}_QR.png")
+
+                      content = f"""[Interface]
           PrivateKey = {priv}
-          Address = {addr}
+          Address = {v4}/32, {v6}/128
           DNS = {dns}
-          MTU = 1340
+          MTU = 1392
 
           [Peer]
           PublicKey = {peer_pub}
-          AllowedIPs = {allowed}
+          AllowedIPs = 0.0.0.0/0, ::/0
           Endpoint = 162.159.192.1:2408
           PersistentKeepalive = 15
           """
-                  with open(f"ios_configs/iOS_User{i}_{mode}.conf", "w") as f:
-                      f.write("\n".join(line.lstrip() for line in conf.splitlines()) + "\n")
-              time.sleep(0.35)
-          print(f"Generated {count} unique iPhone/iPad Dual-Stack MaxSpeed config pairs!")
+                      with open(conf_path, "w") as f:
+                          f.write(content)
+
+                      # Add clean .conf file into 1-Tap iOS Import ZIP
+                      zf.write(conf_path, arcname=conf_name)
+
+                      # Generate crisp High-Res QR Code PNG for instant camera scan
+                      subprocess.run(
+                          ["qrencode", "-t", "PNG", "-s", "10", "-m", "2", "-o", qr_path],
+                          input=content.encode(),
+                          check=True
+                      )
+
+              time.sleep(0.5)
+
+          print(f"Done: Generated {count} iOS user pack(s) with .conf + QR PNG + 1-Tap ZIP.")
           EOF
 
-      - name: Upload Unlimited iOS Configs
+      - name: Upload iOS Configs + QR Pack
         uses: actions/upload-artifact@v4
         with:
           name: iPhone-iPad-Unlimited-MaxSpeed-Configs
-          path: ios_configs/*.conf
+          path: iPhone-iPad-Unlimited-MaxSpeed-Configs/
