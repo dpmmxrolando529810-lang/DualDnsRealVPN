@@ -1,0 +1,85 @@
+name: Generate Unlimited iPhone & iPad MaxSpeed VPN Configs
+
+on:
+  workflow_dispatch:
+    inputs:
+      user_count:
+        description: 'Number of iPhone/iPad users to generate (e.g. 5, 10, 20, 50)'
+        required: true
+        default: '10'
+        type: string
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install WireGuard Tools
+        run: sudo apt-get update && sudo apt-get install -y wireguard-tools
+
+      - name: Generate Unlimited Unique iOS Max-Speed WARP Configs
+        env:
+          USER_COUNT: ${{ inputs.user_count }}
+        run: |
+          mkdir -p ios_configs
+          python3 - << 'EOF'
+          import json, os, subprocess, time, urllib.request, uuid
+          from datetime import datetime, timezone
+
+          count = max(1, int(os.environ.get("USER_COUNT", "10")))
+          for i in range(1, count + 1):
+              priv = subprocess.check_output(["wg", "genkey"]).decode().strip()
+              pub = subprocess.check_output(["wg", "pubkey"], input=(priv + "\n").encode()).decode().strip()
+              payload = json.dumps({
+                  "key": pub,
+                  "install_id": "",
+                  "fcm_token": "",
+                  "tos": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+                  "model": "iPhone",
+                  "serial_number": str(uuid.uuid4()),
+                  "locale": "en_US"
+              }).encode()
+              req = urllib.request.Request(
+                  "https://api.cloudflareclient.com/v0a2158/reg",
+                  data=payload,
+                  headers={
+                      "Content-Type": "application/json; charset=UTF-8",
+                      "User-Agent": "okhttp/3.12.1",
+                      "CF-Client-Version": "a-6.38-2158"
+                  }
+              )
+              with urllib.request.urlopen(req, timeout=15) as r:
+                  data = json.loads(r.read().decode())
+              cfg = data["config"]
+              v4 = cfg["interface"]["addresses"]["v4"]
+              v6 = cfg["interface"]["addresses"].get("v6", "")
+              peer_pub = cfg["peers"][0]["public_key"]
+              addr = f"{v4}/32, {v6}/128" if v6 else f"{v4}/32"
+              allowed = "0.0.0.0/0, ::/0" if v6 else "0.0.0.0/0"
+
+              for mode, dns in [
+                  ("Cloudflare_1.1.1.1", "1.1.1.1, 1.0.0.1, 2606:4700:4700::1111, 2606:4700:4700::1001"),
+                  ("Google_8.8.8.8", "8.8.8.8, 8.8.4.4, 2001:4860:4860::8888, 2001:4860:4860::8844")
+              ]:
+                  conf = f"""[Interface]
+          PrivateKey = {priv}
+          Address = {addr}
+          DNS = {dns}
+          MTU = 1340
+
+          [Peer]
+          PublicKey = {peer_pub}
+          AllowedIPs = {allowed}
+          Endpoint = 162.159.192.1:2408
+          PersistentKeepalive = 15
+          """
+                  with open(f"ios_configs/iOS_User{i}_{mode}.conf", "w") as f:
+                      f.write("\n".join(line.lstrip() for line in conf.splitlines()) + "\n")
+              time.sleep(0.35)
+          print(f"Generated {count} unique iPhone/iPad Dual-Stack MaxSpeed config pairs!")
+          EOF
+
+      - name: Upload Unlimited iOS Configs
+        uses: actions/upload-artifact@v4
+        with:
+          name: iPhone-iPad-Unlimited-MaxSpeed-Configs
+          path: ios_configs/*.conf
