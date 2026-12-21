@@ -12,10 +12,13 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Auto-Unzip DualDnsRealVPN.zip
+      - name: Auto-Unzip Latest ZIP File
         run: |
-          if [ -f "DualDnsRealVPN.zip" ]; then
-            unzip -o DualDnsRealVPN.zip
+          rm -f app/src/main/java/com/dualdns/vpn/DualDnsVpnService.kt
+          LATEST_ZIP=$(ls -t *.zip 2>/dev/null | head -n 1)
+          if [ -n "$LATEST_ZIP" ]; then
+            echo "Unzipping $LATEST_ZIP"
+            unzip -o "$LATEST_ZIP"
           fi
 
       - name: Set up JDK 17
@@ -35,5 +38,5 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DualDNS-Real-VPN-APK
+          name: DualDNS-Real-VPN-v3-APK
           path: app/build/outputs/apk/debug/*.apk
