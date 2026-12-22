@@ -54,17 +54,21 @@ jobs:
           gradle assembleRelease \
             -PgithubRepo="${{ github.repository }}" \
             -PrunNum="${{ github.run_number }}"
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/DualDnsRealVPN-latest.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: DualDnsRealVPN-v12.0-RustEngine-APK
-          path: build_v12/app/build/outputs/apk/release/app-release.apk
+          path: build_v12/app/build/outputs/apk/release/DualDnsRealVPN-latest.apk
 
       - name: Publish GitHub Release (In-App Auto-Update)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v12.0.${{ github.run_number }}
+          tag_name: build-${{ github.run_number }}
           name: DualDNS Real VPN v12.0.${{ github.run_number }} (Rust Zero-GC Engine)
-          files: build_v12/app/build/outputs/apk/release/app-release.apk
+          body: |
+            VERSION_CODE=${{ 20 + github.run_number }}
+            DualDNS Real VPN v12.0 (Rust Zero-GC WireGuard Engine)
+          files: build_v12/app/build/outputs/apk/release/DualDnsRealVPN-latest.apk
           make_latest: true
