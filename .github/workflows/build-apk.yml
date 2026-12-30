@@ -1,4 +1,4 @@
-name: Build DualDNS Real VPN v12.0 (1-ZIP Auto Rust Build)
+name: Auto-Unzip & Build DualDNS Real VPN v14.0 (7-Layer APK)
 
 on:
   push:
@@ -9,23 +9,31 @@ permissions:
   contents: write
 
 jobs:
-  build-v12-rust:
+  build-v14-7layer-apk:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unzip v12.0 Project Cleanly
+      - name: Auto-Unzip Android Source ZIP (if present)
         run: |
-          rm -rf build_v12
-          unzip -o DualDnsRealVPN_Android_Universal_v12.0_RustEngine.zip -d build_v12
-          echo "VC=$((20 + GITHUB_RUN_NUMBER))" >> $GITHUB_ENV
+          ZIP_FILE=$(ls -t *.zip 2>/dev/null | head -n 1 || true)
+          if [ -n "$ZIP_FILE" ]; then
+            echo "Extracting $ZIP_FILE..."
+            unzip -o "$ZIP_FILE" -x ".github/*"
+          fi
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
+
+      - name: Download Official Xray-core Android AAR (v26.12.11)
+        run: |
+          mkdir -p app/libs
+          curl -fSL -o app/libs/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.12.11/libv2ray.aar
+          ls -lh app/libs/libv2ray.aar
 
       - name: Set up Rust Stable + Android ARM Targets
         uses: dtolnay/rust-toolchain@stable
@@ -35,23 +43,23 @@ jobs:
       - name: Cache Rust Cargo Builds
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: build_v12/rust-wg
+          workspaces: rust-wg
 
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --version 4.1.2 --locked
 
-      - name: Compile Rust Zero-GC WireGuard Engine
+      - name: Compile Rust WireGuard Engine (arm64-v8a + armeabi-v7a)
         run: |
           export ANDROID_NDK_HOME="${ANDROID_NDK_ROOT}"
-          cd build_v12/rust-wg
+          cd rust-wg
           cargo ndk -t arm64-v8a -t armeabi-v7a --platform 24 -o ../app/src/main/jniLibs build --release
+          ls -lh ../app/src/main/jniLibs/arm64-v8a/ ../app/src/main/jniLibs/armeabi-v7a/
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Signed Release APK (v12.0)
+      - name: Build Signed Release APK (v14.0 7-Layer)
         run: |
-          cd build_v12
           gradle assembleRelease \
             -PgithubRepo="${{ github.repository }}" \
             -PrunNum="${{ github.run_number }}"
@@ -60,16 +68,13 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DualDnsRealVPN-v12.0-RustEngine-APK
-          path: build_v12/app/build/outputs/apk/release/DualDnsRealVPN-latest.apk
+          name: DualDnsRealVPN-v14.0-7Layer-APK
+          path: app/build/outputs/apk/release/DualDnsRealVPN-latest.apk
 
-      - name: Publish GitHub Release (In-App Auto-Update)
+      - name: Publish GitHub Release (In-App Auto-Update + Telegram Bot)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ github.run_number }}
-          name: DualDNS Real VPN v12.0.${{ github.run_number }} (Rust Zero-GC Engine)
-          body: |
-            VERSION_CODE=${{ env.VC }}
-            DualDNS Real VPN v12.0 (Rust Zero-GC WireGuard Engine)
-          files: build_v12/app/build/outputs/apk/release/DualDnsRealVPN-latest.apk
+          tag_name: v14.0.${{ github.run_number }}
+          name: DualDNS Real VPN v14.0.${{ github.run_number }} (7-Layer + Auto-Detect)
+          files: app/build/outputs/apk/release/DualDnsRealVPN-latest.apk
           make_latest: true
